@@ -6,7 +6,7 @@
 
 仅管理员可访问管理后台。访问方式：
 
-在浏览器中直接访问 `/admin` 页面（例如：`https://agent-graph.com/admin`）
+在浏览器中直接访问当前 Agent Graph 实例的 `/admin` 页面。
 
 管理员需要登录后才能访问管理后台。
 

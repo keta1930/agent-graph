@@ -8,7 +8,7 @@ Generate and manage invite codes for new team members.
 
 Only administrators can create and manage invite codes. To access the Admin Panel:
 
-Navigate to `/admin` page directly in your browser (e.g., `https://agent-graph.com/admin`)
+Open the `/admin` page of your Agent Graph instance in your browser.
 
 Administrators must login to access the invite code management.
 

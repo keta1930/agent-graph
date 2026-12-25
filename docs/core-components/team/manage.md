@@ -6,7 +6,7 @@ Admin Panel provides centralized team management capabilities.
 
 Only administrators can access the Admin Panel. To access it:
 
-Navigate to `/admin` page directly in your browser (e.g., `https://agent-graph.com/admin`)
+Open the `/admin` page of your Agent Graph instance in your browser.
 
 Administrators must login to access the admin panel.
 

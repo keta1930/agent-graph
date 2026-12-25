@@ -1,0 +1,115 @@
+name: Test and publish image
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.29'
+          python-version: '3.13'
+      - run: uv sync --locked
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run lint && npm run build && npm test
+        working-directory: frontend
+      - run: uv run --locked pytest tests/unit tests/contracts tests/integration
+
+  real-e2e:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.29'
+          python-version: '3.13'
+      - run: uv sync --locked
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run typecheck:e2e
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: npm run test:e2e
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-e2e-safe-evidence
+          path: .file/e2e/*/artifacts/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: ignore
+
+  publish:
+    needs: [test, real-e2e]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Publish application image
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          source="https://github.com/$GITHUB_REPOSITORY"
+          tag="$image:$GITHUB_SHA"
+          metadata="$RUNNER_TEMP/image-metadata.json"
+          if manifest=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' 2> "$metadata.error"); then
+            digest=$(jq -er '.digest' <<< "$manifest")
+          else
+            if ! grep -Eiq 'not found|manifest unknown|name unknown' "$metadata.error"; then
+              cat "$metadata.error" >&2
+              exit 1
+            fi
+            docker buildx build --platform linux/amd64 -f docker/Dockerfile \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.source=$source" \
+              --tag "$tag" --push --metadata-file "$metadata" .
+            digest=$(jq -er '.["containerimage.digest"]' "$metadata")
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          reference="$image@$digest"
+          docker pull "$reference"
+          docker image inspect "$reference" | jq -e --arg sha "$GITHUB_SHA" --arg source "$source" \
+            '.[0].Config.Labels | .["org.opencontainers.image.revision"] == $sha and .["org.opencontainers.image.source"] == $source' > /dev/null
+          printf 'Git SHA: %s\nApplication: %s\n' "$GITHUB_SHA" "$reference" >> "$GITHUB_STEP_SUMMARY"

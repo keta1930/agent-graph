@@ -1,60 +1,35 @@
-# Docker Deployment Artifacts
-
-This directory contains two Compose setups:
-
-| File | Purpose |
-|---|---|
-| `docker-compose.yml` | Local development infrastructure (MongoDB, MinIO, Mongo Express; ports bound to 127.0.0.1), used with the root `.env` |
-| `docker-compose.prod.yml` | Production deployment (app + infrastructure), used with `Dockerfile` and `env.prod.example` |
+# Docker Deployment
 
 [中文版](README_CN.md)
 
-## Production Image (`Dockerfile`)
-
-Multi-stage build:
-
-1. `frontend`: `npm ci && npm run build`, SPA output written to `agent_graph/dist`
-2. `build`: `uv build --wheel`, packing the backend code and the frontend assets
-   into a single wheel (the same deployment contract verified by
-   `tests/integration/test_deployment_artifacts.py`)
-3. `runtime`: `python:3.13-slim` + `uv sync --frozen` (dependencies pinned by
-   `uv.lock`) + the wheel; runs as non-root (uid 1000) with a read-only root
-   filesystem and a `HEALTHCHECK` probing `/health`
-
-The runtime image keeps `uv`: the app runs `uv init/venv/add` to create isolated
-virtual environments for AI-generated MCP tools (see
-`agent_graph/app/services/file_manager.py`).
-
-Single-instance constraint: the APScheduler job store and the graph-execution
-registry are process-local state — `--workers > 1` and multiple replicas are not
-supported (`docs/development/backend.md`).
+| File | Purpose |
+|---|---|
+| `docker-compose.yml` | Local development dependencies |
+| `docker-compose.prod.yml` | Production deployment |
+| `env.prod.example` | Production environment template |
 
 ## Production Deployment
 
+For a new deployment, from the project root:
+
 ```bash
-cp docker/env.prod.example .env   # fill in strong random credentials and your domain
-docker compose --env-file .env -f docker/docker-compose.prod.yml up -d --build
-curl http://127.0.0.1:${APP_PORT}/health   # should return {"status":"healthy",...}
+cp docker/env.prod.example .env
 ```
 
-Network boundaries:
+Edit `.env` to fill in the required credentials, public URL, and allowed CORS origins. For existing deployments, preserve the current configuration and data volumes.
 
-- `agent_graph_network`: internal project network; MongoDB and MinIO publish no
-  host ports at all
-- The app is published on `127.0.0.1:${APP_PORT}`; public serving is provided by
-  your own TLS reverse proxy
-- Mongo Express (`MONGO_EXPRESS_PORT`) and the MinIO console
-  (`MINIO_CONSOLE_PORT`) bind to 127.0.0.1 only, reached through an SSH tunnel
+```bash
+docker compose --env-file .env -f docker/docker-compose.prod.yml up -d --build
+curl http://127.0.0.1:8080/health
+```
 
-### Reverse-Proxy Requirements
+- The application defaults to `http://127.0.0.1:8080`. Set `APP_PORT` to change the port. The health check should return `"status":"healthy"`.
+- Mongo Express and the MinIO console bind to localhost. See `.env` for their ports. MongoDB and MinIO API are accessed through the container network.
+- The application supports a single instance with a single worker.
 
-- **TLS**: the app serves plain HTTP only; certificates are terminated at the proxy
-- **Real client IP**: the app trusts `X-Forwarded-For` only from the addresses
-  listed in `FORWARDED_ALLOW_IPS` — set it to your proxy's upstream address
-- **SSE**: `/api/graphs/execute` and `/api/agent/run` are long-lived streaming
-  endpoints; disable response buffering at the proxy and raise read/idle timeouts
-  (1h or more is recommended)
-- **Containerized proxy**: if the proxy is a Docker container, use an override
-  file to attach `app` to the proxy's network (Compose overrides can only append,
-  never remove entries, so the `127.0.0.1` published port stays — it is reachable
-  from localhost only, and can be dropped in your own copy)
+## Reverse Proxy
+
+- Terminate public HTTPS at the reverse proxy and forward requests to the application port.
+- Set `FORWARDED_ALLOW_IPS` to the proxy's upstream address or IP range.
+- Disable response buffering for SSE endpoints and allow long timeouts (at least one hour recommended).
+- To use a containerized proxy, attach the application to the proxy's network.

@@ -185,7 +185,7 @@ def main():
 
     try:
         container("mongo", ["-p", "127.0.0.1:20053:27017", "mongodb/mongodb-community-server:8.2.1-ubuntu2204-20251113T064937Z"], 20053)
-        container("minio", ["--env-file", str(minio_env), "-p", "127.0.0.1:20054:9000", "minio/minio:RELEASE.2025-04-22T22-12-26Z", "server", "/data"], 20054)
+        container("minio", ["--env-file", str(minio_env), "-p", "127.0.0.1:20054:9000", "keta1933/minio:RELEASE.2025-04-22T22-12-26Z", "server", "/data"], 20054)
         wait_ready("http://127.0.0.1:20054/minio/health/live")
         for _ in range(80):
             if listening(20053):

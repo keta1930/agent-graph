@@ -81,7 +81,7 @@ const MCPServerForm: React.FC<MCPServerFormProps> = ({
         if (separator > 0) env[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
       }
       const headers: Record<string, string> = {};
-      for (const line of headersText.split('\n')) {
+      for (const line of (headersText ?? '').split('\n')) {
         const separator = line.indexOf(':');
         if (separator > 0) headers[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
       }
